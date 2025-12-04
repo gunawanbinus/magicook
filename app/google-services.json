@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "27081081085",
+    "project_id": "com-gunawan-magicook",
+    "storage_bucket": "com-gunawan-magicook.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:27081081085:android:0004fbf0d08fbd86f9fe94",
+        "android_client_info": {
+          "package_name": "com.gunawan.magicook"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCYf0wC0i5aAsip8uUeuuhUX1kcOdHZ5i8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
