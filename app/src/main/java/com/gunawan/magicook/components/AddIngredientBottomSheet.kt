@@ -3,6 +3,7 @@ package com.gunawan.magicook.components
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -16,16 +17,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
 import com.google.firebase.auth.FirebaseAuth
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.label.ImageLabeling
-import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import com.gunawan.magicook.BuildConfig
 import com.gunawan.magicook.api.AutocompleteIngredient
 import com.gunawan.magicook.api.RetrofitClient
+import com.gunawan.magicook.repository.IngredientDetectionRepository
 import com.gunawan.magicook.utils.addIngredientToFirestore
-import kotlinx.coroutines.launch
-import android.util.Log
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,6 +40,8 @@ fun AddIngredientBottomSheet(
     var isProcessing by remember { mutableStateOf(false) }
     var detectionError by remember { mutableStateOf<String?>(null) }
 
+    val detectionRepository = remember { IngredientDetectionRepository() }
+
     val cameraPermission = Manifest.permission.CAMERA
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -50,7 +50,7 @@ fun AddIngredientBottomSheet(
         )
     }
 
-    // Camera launcher (TakePicturePreview expects Void? input)
+    // Camera launcher
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
     ) { bitmap: Bitmap? ->
@@ -62,32 +62,24 @@ fun AddIngredientBottomSheet(
         isProcessing = true
         detectionError = null
 
-        val image = InputImage.fromBitmap(bitmap, 0)
-        val labeler = ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS)
-
-        labeler
-            .process(image)
-            .addOnSuccessListener { labels ->
-                isProcessing = false
-
-                val bestLabel = labels.maxByOrNull { it.confidence }
-                val ingredientName = bestLabel
-                    ?.takeIf { it.confidence >= 0.5f }
-                    ?.text
+        coroutineScope.launch {
+            try {
+                val ingredientName = detectionRepository.detectIngredient(bitmap)
 
                 if (ingredientName != null) {
-                    coroutineScope.launch {
-                        addIngredientToFirestore(userId, ingredientName.lowercase())
-                        onDismiss()
-                    }
+                    addIngredientToFirestore(userId, ingredientName.lowercase())
+                    onDismiss()
                 } else {
                     detectionError = "Couldn't detect an ingredient. Try again."
                 }
-            }
-            .addOnFailureListener { e ->
+            } catch (e: Exception) {
+                Log.e("AddIngredient", "Clarifai detection error", e)
+                detectionError =
+                    "Failed to process image: ${e.localizedMessage ?: "Unknown error"}"
+            } finally {
                 isProcessing = false
-                detectionError = "Failed to process image: ${e.localizedMessage ?: "Unknown error"}"
             }
+        }
     }
 
     // Permission launcher
@@ -118,7 +110,7 @@ fun AddIngredientBottomSheet(
                 onClick = { showManualDialog = true },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Search for an Ingredient")
+                Text("Search for an ingredient")
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -134,7 +126,7 @@ fun AddIngredientBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !isProcessing
             ) {
-                Text(if (isProcessing) "Detecting..." else "Use Camera (Auto Detect)")
+                Text(if (isProcessing) "Detecting..." else "Use camera (auto-detect)")
             }
 
             if (detectionError != null) {
@@ -177,7 +169,7 @@ fun ManualAddDialog(onDismiss: () -> Unit) {
             Column(modifier = Modifier.padding(24.dp)) {
 
                 Text(
-                    "Add Ingredient Manually",
+                    "Search for an ingredient",
                     style = MaterialTheme.typography.titleMedium
                 )
                 Spacer(modifier = Modifier.height(16.dp))
@@ -209,7 +201,7 @@ fun ManualAddDialog(onDismiss: () -> Unit) {
                             suggestions = emptyList()
                         }
                     },
-                    label = { Text("Search ingredient...") },
+                    label = { Text("Type an ingredient...") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

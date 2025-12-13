@@ -12,7 +12,20 @@
           "package_name": "com.gunawan.magicook"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "27081081085-qc53rqeouh5pjc47v2vnp0oti7qhtau0.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.gunawan.magicook",
+            "certificate_hash": "4868844ec386c5120d6135ccf8a0a15d8a2c59f9"
+          }
+        },
+        {
+          "client_id": "27081081085-34h3bj24ac7bk69eeakbvjg8k89dp02p.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCYf0wC0i5aAsip8uUeuuhUX1kcOdHZ5i8"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "27081081085-34h3bj24ac7bk69eeakbvjg8k89dp02p.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

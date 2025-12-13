@@ -18,11 +18,10 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField(
-            "String",
-            "SPOONACULAR_API_KEY",
-            "\"298b7145f9794146a4fab205d7410ff6\""
-        )
+        buildConfigField("String", "SPOONACULAR_API_KEY", "\"${project.property("SPOONACULAR_API_KEY")}\"")
+        buildConfigField("String", "CLARIFAI_PAT", "\"${project.property("CLARIFAI_PAT")}\"")
+        buildConfigField("String", "CLARIFAI_FOOD_MODEL_ID", "\"${project.property("CLARIFAI_FOOD_MODEL_ID")}\"")
+        buildConfigField("String", "CLARIFAI_FOOD_MODEL_VERSION_ID", "\"${project.property("CLARIFAI_FOOD_MODEL_VERSION_ID")}\"")
     }
 
     buildFeatures {
@@ -69,6 +68,8 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.3.0"))
     implementation("com.google.firebase:firebase-auth-ktx")
     implementation("com.google.firebase:firebase-firestore-ktx")
+    implementation("com.google.android.gms:play-services-auth:21.2.0")
+    implementation("com.google.accompanist:accompanist-systemuicontroller:0.35.0-alpha")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.activity:activity-compose:1.9.3")
@@ -93,4 +94,7 @@ dependencies {
     implementation("androidx.camera:camera-view:1.4.0")
     implementation("androidx.camera:camera-extensions:1.4.0")
     implementation("com.google.accompanist:accompanist-permissions:0.36.0")
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.googleid)
 }

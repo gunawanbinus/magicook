@@ -65,6 +65,7 @@ interface SpoonacularApi {
     suspend fun complexSearch(
         @Query("query") query: String,
         @Query("number") number: Int = 10,
+        @Query("offset") offset: Int = 0,
         @Query("apiKey") apiKey: String
     ): ComplexSearchResponse
 

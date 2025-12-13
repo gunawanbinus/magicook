@@ -3,6 +3,8 @@ package com.gunawan.magicook.screens
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -12,8 +14,10 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import coil.compose.rememberAsyncImagePainter
@@ -33,8 +37,6 @@ fun DiscoverScreen(navController: NavController) {
     val userId = auth.currentUser?.uid ?: return
 
     val coroutineScope = rememberCoroutineScope()
-
-    // Spoonacular Retrofit API (shared)
     val api = RetrofitClient.api
 
     var ingredients by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -42,35 +44,95 @@ fun DiscoverScreen(navController: NavController) {
     var searchQuery by remember { mutableStateOf(TextFieldValue("")) }
     var isLoading by remember { mutableStateOf(false) }
 
-    // Auto-update recommendations when fridge updates
-    LaunchedEffect(Unit) {
-        db.collection("users")
+    // === NEW: in‑memory caches ===
+    // key = normalized ingredients set, value = recipes
+    val fridgeRecipesCache = remember { mutableStateMapOf<String, List<Recipe>>() }
+    // key = normalized search query, value = recipes
+    val searchCache = remember { mutableStateMapOf<String, List<Recipe>>() }
+
+    // === 1) Listen to fridge; only update `ingredients`, no API here ===
+    DisposableEffect(userId) {
+        val registration = db.collection("users")
             .document(userId)
             .collection("fridge")
             .addSnapshotListener { snapshot, _ ->
-                ingredients = snapshot?.documents
-                    ?.mapNotNull { it.getString("name") }
+                val newIngredients = snapshot?.documents
+                    ?.mapNotNull { it.getString("name")?.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    // normalize so equal sets produce equal lists
+                    ?.map { it.lowercase() }
+                    ?.distinct()
+                    ?.sorted()
                     ?: emptyList()
 
-                if (ingredients.isNotEmpty()) {
-                    coroutineScope.launch {
-                        isLoading = true
-                        try {
-                            recipes = api.getRecipesByIngredients(
-                                ingredients = ingredients.joinToString(","),
-                                number = 20,
-                                apiKey = BuildConfig.SPOONACULAR_API_KEY
-                            )
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        } finally {
-                            isLoading = false
-                        }
-                    }
-                } else {
-                    recipes = emptyList()
-                }
+                ingredients = newIngredients
             }
+
+        onDispose { registration.remove() }
+    }
+
+    // === 2) When ingredients change, load recipes with cache ===
+    LaunchedEffect(ingredients) {
+        // If fridge empty, clear recipes and stop
+        if (ingredients.isEmpty()) {
+            recipes = emptyList()
+            return@LaunchedEffect
+        }
+
+        // Use a canonical key for this ingredients set
+        val key = ingredients.joinToString(",")
+
+        // If we have cached results for this fridge state, reuse them
+        fridgeRecipesCache[key]?.let { cached ->
+            recipes = cached
+            return@LaunchedEffect
+        }
+
+        isLoading = true
+        try {
+            val result = api.getRecipesByIngredients(
+                ingredients = key, // already comma‑separated
+                number = 20,
+                apiKey = BuildConfig.SPOONACULAR_API_KEY
+            )
+            recipes = result
+            fridgeRecipesCache[key] = result
+        } catch (e: Exception) {
+            e.printStackTrace()
+        } finally {
+            isLoading = false
+        }
+    }
+
+    // === 3) Search with cache (no extra call for same query) ===
+    val performSearch: () -> Unit = {
+        coroutineScope.launch {
+            val query = searchQuery.text.trim()
+            if (query.isBlank()) return@launch
+
+            val key = query.lowercase()
+
+            // Use cached results if we already searched this query
+            searchCache[key]?.let { cached ->
+                recipes = cached
+                return@launch
+            }
+
+            isLoading = true
+            try {
+                val response = api.complexSearch(
+                    query = query,
+                    number = 20,
+                    apiKey = BuildConfig.SPOONACULAR_API_KEY
+                )
+                recipes = response.results
+                searchCache[key] = response.results
+            } catch (e: Exception) {
+                e.printStackTrace()
+            } finally {
+                isLoading = false
+            }
+        }
     }
 
     Scaffold(
@@ -89,30 +151,16 @@ fun DiscoverScreen(navController: NavController) {
                         .fillMaxWidth()
                         .padding(8.dp),
                     trailingIcon = {
-                        IconButton(
-                            onClick = {
-                                if (searchQuery.text.isNotBlank()) {
-                                    coroutineScope.launch {
-                                        isLoading = true
-                                        try {
-                                            val response = api.complexSearch(
-                                                query = searchQuery.text,
-                                                number = 20,
-                                                apiKey = BuildConfig.SPOONACULAR_API_KEY
-                                            )
-                                            recipes = response.results
-                                        } catch (e: Exception) {
-                                            e.printStackTrace()
-                                        } finally {
-                                            isLoading = false
-                                        }
-                                    }
-                                }
-                            }
-                        ) {
+                        IconButton(onClick = performSearch) {
                             Icon(Icons.Default.Search, contentDescription = "Search")
                         }
-                    }
+                    },
+                    keyboardOptions = KeyboardOptions.Default.copy(
+                        imeAction = ImeAction.Search
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onSearch = { performSearch() }
+                    )
                 )
             }
         }
@@ -126,6 +174,36 @@ fun DiscoverScreen(navController: NavController) {
                     contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator()
+                }
+            }
+
+            recipes.isNotEmpty() -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                ) {
+                    Text(
+                        text = if (ingredients.isEmpty()) "Search results" else "Based on your fridge",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(8.dp)
+                    )
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        contentPadding = PaddingValues(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(recipes) { recipe ->
+                            RecipeCard(
+                                recipe = recipe,
+                                onClick = {
+                                    navController.navigate("recipeDetail/${recipe.id}")
+                                }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -156,32 +234,13 @@ fun DiscoverScreen(navController: NavController) {
             }
 
             else -> {
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(padding)
+                        .padding(padding),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        "Based on your fridge",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(8.dp)
-                    )
-
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        contentPadding = PaddingValues(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(recipes) { recipe ->
-                            RecipeCard(
-                                recipe = recipe,
-                                onClick = {
-                                    navController.navigate("recipeDetail/${recipe.id}")
-                                }
-                            )
-                        }
-                    }
+                    Text("No recipes found.", style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
@@ -209,7 +268,8 @@ fun RecipeCard(
                     contentDescription = title,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(140.dp)
+                        .height(140.dp),
+                    contentScale = ContentScale.Crop
                 )
             } else {
                 Box(
